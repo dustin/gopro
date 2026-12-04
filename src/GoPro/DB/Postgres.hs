@@ -1,4 +1,3 @@
-{-# LANGUAGE ApplicativeDo              #-}
 {-# LANGUAGE BlockArguments             #-}
 {-# LANGUAGE DataKinds                  #-}
 {-# LANGUAGE DeriveGeneric              #-}
@@ -39,7 +38,6 @@ import           Data.Ratio
 import           Data.String                (fromString)
 import           Data.Text                  (Text)
 import qualified Data.Text                  as T
-import qualified Data.Text.Encoding         as TE
 import           Data.Time                  (DiffTime, UTCTime (..))
 import           Hasql.TH
 import           Prelude                    hiding (init)
@@ -56,11 +54,11 @@ import qualified Hasql.Encoders             as Encoders
 import           Hasql.Pool                 (Pool)
 import qualified Hasql.Pool                 as Pool
 import qualified Hasql.Pool.Config          as PoolConfig
-import qualified Hasql.Connection.Settings  as ConnSettings
+import qualified Hasql.Connection.Setting   as ConnSetting
+import qualified Hasql.Connection.Setting.Connection as ConnString
 import           Hasql.Session              (Session)
 import qualified Hasql.Session              as Session
-import           Hasql.Statement            (Statement)
-import qualified Hasql.Statement            as Statement
+import           Hasql.Statement            (Statement (..))
 import qualified Hasql.Transaction          as TX
 import           Hasql.Transaction.Sessions (transaction)
 import qualified Hasql.Transaction.Sessions as TX
@@ -85,7 +83,7 @@ runDatabasePostgresStr s f =
           PoolConfig.acquisitionTimeout 1,
           PoolConfig.agingTimeout 3600,
           PoolConfig.idlenessTimeout 900,
-          PoolConfig.staticConnectionSettings (ConnSettings.connectionString (T.pack s))
+          PoolConfig.staticConnectionSettings [ConnSetting.connection (ConnString.string (T.pack s))]
           ]
 
 -- Effect Interpretation via IO
@@ -311,20 +309,14 @@ CREATE INDEX IF NOT EXISTS s3backup_media_id_idx ON s3backup(media_id);
       |])
   ]
 
--- | hasql 1.10 dropped the Statement constructor; keep the old shape.
-stmt :: Text -> Encoders.Params a -> Decoders.Result b -> Bool -> Statement a b
-stmt sql enc dec prep = (if prep then Statement.preparable else Statement.unpreparable) sql enc dec
-
 initTables :: Session ()
 initTables = do
-      uv <- Session.statement () $ stmt "select coalesce(current_setting('gopro.version', true)::int, 0) as version"
+      uv <- Session.statement () $ Statement "select coalesce(current_setting('gopro.version', true)::int, 0) as version"
             noParams (Decoders.singleRow (column (Decoders.nonNullable Decoders.int8))) True
-      dbname <- Session.statement () $ stmt "select current_database()" noParams (Decoders.singleRow (column (nonNullable Decoders.bytea))) True
-      mapM_ script [q | (v,q) <- initQueries, v > uv]
-      script $ "set gopro.version to " <> (fromString . show . maximum . fmap fst $ initQueries)
-      script $ "alter database " <> dbname <> " set gopro.version from current"
-
-  where script = Session.script . TE.decodeUtf8
+      dbname <- Session.statement () $ Statement "select current_database()" noParams (Decoders.singleRow (column (nonNullable Decoders.bytea))) True
+      mapM_ Session.sql [q | (v,q) <- initQueries, v > uv]
+      Session.sql $ "set gopro.version to " <> (fromString . show . maximum . fmap fst $ initQueries)
+      Session.sql $ "alter database " <> dbname <> " set gopro.version from current"
 
 loadConfig :: Session (Map ConfigOption Text)
 loadConfig = Session.statement () st
@@ -338,7 +330,7 @@ loadConfig = Session.statement () st
 
 updateConfig :: Map ConfigOption Text -> Session ()
 updateConfig cfg = do
-  Session.script "delete from config"
+  Session.sql "delete from config"
   traverse_ (flip Session.statement ins . f) $ Map.assocs cfg
 
     where
@@ -395,7 +387,7 @@ mediaRow = MediaRow <$> mediumRow
 loadMediaRows :: Session [MediaRow]
 loadMediaRows = Session.statement () st
   where
-    st = stmt [r|select
+    st = Statement [r|select
                          media_id, camera_model, captured_at, created_at, file_size, moments_count, ready_to_view,
                          (extract(epoch from source_duration)*1000)::integer::text, media_type, width, height, filename, thumbnail,
                          variants, raw_json from media|] noParams (rowList mediaRow) True
@@ -403,7 +395,7 @@ loadMediaRows = Session.statement () st
 queryStrings :: ByteString -> Session [Text]
 queryStrings q = Session.statement () l
   where
-    l = stmt (TE.decodeUtf8 q) noParams (rowList ((column . nonNullable) Decoders.text)) True
+    l = Statement q noParams (rowList ((column . nonNullable) Decoders.text)) True
 
 loadMediaIDs :: Session [MediumID]
 loadMediaIDs = queryStrings "select media_id from media order by captured_at desc"
@@ -428,12 +420,12 @@ mediumRow = Medium
     str = T.unpack <$> Decoders.text
 
 readr :: Read r => Value r
-readr = Decoders.refine (\t -> maybe (Left ("unparseable: " <> t)) Right . readMaybe . T.unpack $ t) Decoders.text
+readr = Decoders.enum (readMaybe . T.unpack)
 
 loadMedia :: Session [Medium]
 loadMedia = Session.statement () st
   where
-    st = stmt sql noParams (rowList mediumRow) True
+    st = Statement sql noParams (rowList mediumRow) True
     sql = [r|select media_id,
                     camera_model,
                     captured_at,
@@ -452,7 +444,7 @@ loadMedia = Session.statement () st
 loadMedium :: MediumID -> Session (Maybe Medium)
 loadMedium mid = Session.statement mid st
   where
-    st = stmt sql (Encoders.param (Encoders.nonNullable Encoders.text)) (rowMaybe mediumRow) True
+    st = Statement sql (Encoders.param (Encoders.nonNullable Encoders.text)) (rowMaybe mediumRow) True
     sql = [r|select media_id,
                     camera_model,
                     captured_at,
@@ -494,7 +486,7 @@ insertMetaBlob mid fmt blob = Session.statement (mid, tshow fmt, blob, fromInteg
 metaTODO :: Session [(MediumID, MetadataType, BS.ByteString)]
 metaTODO = Session.statement () st
   where
-    st = stmt sql noParams (rowList dec) True
+    st = Statement sql noParams (rowList dec) True
     dec = (,,) <$> column (nonNullable Decoders.text) <*> column (nonNullable readr) <*> column (nonNullable Decoders.bytea)
     sql = [r|select b.media_id, b.format, b.meta
                     from metablob b join media m using (media_id)
@@ -506,7 +498,7 @@ metaTODO = Session.statement () st
 selectMetaBlob :: Session [(MediumID, Maybe BS.ByteString)]
 selectMetaBlob = Session.statement () st
   where
-    st = stmt sql noParams (rowList dec) True
+    st = Statement sql noParams (rowList dec) True
     dec = (,) <$> column (nonNullable Decoders.text) <*> column (nullable Decoders.bytea)
     sql = "select media_id, meta from metablob where meta is not null"
 
@@ -521,7 +513,7 @@ loadMetaBlob mid = resolve <$> Session.statement mid st
 clearMetaBlob :: [MediumID] -> Session ()
 clearMetaBlob = traverse_ (`Session.statement` st)
   where
-    st = stmt sql (Encoders.param (Encoders.nonNullable Encoders.text)) noResult True
+    st = Statement sql (Encoders.param (Encoders.nonNullable Encoders.text)) noResult True
     sql = "update metablob set meta = null, backedup = true where media_id = $1"
 
 insertMeta :: MediumID -> MDSummary -> Session ()
@@ -555,7 +547,7 @@ areaRow = Area <$> (fromIntegral <$> (column . nonNullable) Decoders.int8)
 selectAreas :: Session [Area]
 selectAreas = Session.statement () st
   where
-    st = stmt "select area_id, name, lat1, lon1, lat2, lon2 from areas" noParams (rowList areaRow) True
+    st = Statement "select area_id, name, lat1, lon1, lat2, lon2 from areas" noParams (rowList areaRow) True
 
 deleteMedia :: [MediumID] -> Session ()
 deleteMedia ms = transaction TX.Serializable TX.Write tx
@@ -643,9 +635,9 @@ listPartialUploads = do
       <$> Session.statement () ups
 
       where
-        ups = stmt "select filename, media_id, upid, did, partnum, chunk_size from uploads order by media_id"
+        ups = Statement "select filename, media_id, upid, did, partnum, chunk_size from uploads order by media_id"
                 noParams (rowList partialUploadRow) True
-        ps = stmt "select media_id, part, partnum from upload_parts" noParams (rowList pdec) True
+        ps = Statement "select media_id, part, partnum from upload_parts" noParams (rowList pdec) True
         pdec = (,,) <$> (column . nonNullable) Decoders.text
                     <*> (column . nonNullable) int
                     <*> (column . nonNullable) int
@@ -686,7 +678,7 @@ clearUploads = do
   g "delete from upload_parts"
   g "delete from uploads"
   where
-    g q = Session.statement () (stmt q noParams noResult True)
+    g q = Session.statement () (Statement q noParams noResult True)
 
 newtype NamedSummary = NamedSummary (MediumID, MDSummary)
 
@@ -702,9 +694,10 @@ namedSummaryRow = do
   _maxFaces <- (column . nonNullable) (fromIntegral <$> Decoders.int8)
   loc <- (column . nullable) readr
   prob <- (column . nullable) Decoders.float4
+  let _mainScene = liftA2 (,) loc prob
   _maxDistance <- f
   _totDistance <- f
-  pure $ NamedSummary (mid, MDSummary{_mainScene = liftA2 (,) loc prob, ..})
+  pure $ NamedSummary (mid, MDSummary{..})
 
   where
     f = (column . nullable) Decoders.float8
@@ -712,7 +705,7 @@ namedSummaryRow = do
 selectMeta :: Session (Map MediumID MDSummary)
 selectMeta = Session.statement () st
   where
-    st = stmt sql noParams (foldrRows (\(NamedSummary (k,v)) -> Map.insert k v) mempty namedSummaryRow) True
+    st = Statement sql noParams (foldrRows (\(NamedSummary (k,v)) -> Map.insert k v) mempty namedSummaryRow) True
     sql = [r|
            select media_id::text, camera_model, captured_at, lat, lon,
                   max_speed_2d, max_speed_3d,
@@ -724,7 +717,7 @@ selectMeta = Session.statement () st
 loadMeta :: MediumID -> Session (Maybe MDSummary)
 loadMeta m = Session.statement m st
   where
-    st = stmt sql (Encoders.param (Encoders.nonNullable Encoders.text)) (rowMaybe (unName <$> namedSummaryRow)) True
+    st = Statement sql (Encoders.param (Encoders.nonNullable Encoders.text)) (rowMaybe (unName <$> namedSummaryRow)) True
     sql = [r|select media_id, camera_model, captured_at, lat, lon,
                     max_speed_2d, max_speed_3d,
                     max_faces, main_scene, main_scene_prob,
@@ -745,7 +738,7 @@ updateAuth AuthInfo{..} = transaction TX.Serializable TX.Write tx
 loadAuth :: Session AuthResult
 loadAuth = Session.statement () st
   where
-    st = stmt "select access_token, expires_in, refresh_token, owner_id, ts - '30 minutes'::interval + ('1 second'::interval * expires_in) < current_timestamp as expired from authinfo" noParams (singleRow dec) True
+    st = Statement "select access_token, expires_in, refresh_token, owner_id, ts - '30 minutes'::interval + ('1 second'::interval * expires_in) < current_timestamp as expired from authinfo" noParams (singleRow dec) True
     dec = AuthResult <$> decai <*> column (nonNullable Decoders.bool)
     decai = AuthInfo <$> column (nonNullable Decoders.text)
                      <*> (fromIntegral <$> column (nonNullable Decoders.int8))
@@ -759,7 +752,7 @@ fixupQuery _ = liftIO $ fail "fixup query isn't currently supported for postgres
 foldGPSReadings :: MediumID -> Int -> Fold GPSReading b -> Session b
 foldGPSReadings m maxdop (Fold step a ex) = ex <$> Session.statement (m, fromIntegral maxdop) st
   where
-    st = stmt sql enc (foldlRows step a dec) True
+    st = Statement sql enc (foldlRows step a dec) True
     sql = [r|select lat, lon, altitude, speed2d, speed3d, timestamp, dop, fix from gps_readings where media_id = $1 :: text and dop < $2 :: int4 order by timestamp|]
     dec = GPSReading <$> column (nonNullable Decoders.float8)
                    <*> column (nonNullable Decoders.float8)
@@ -776,7 +769,7 @@ storeGPSReadings :: MediumID -> [GPSReading] -> Session ()
 storeGPSReadings mid wps = transaction TX.Serializable TX.Write tx
   where
     tx = do
-      TX.statement mid (stmt "delete from gps_readings where media_id = $1 :: text" (Encoders.param (Encoders.nonNullable Encoders.text)) noResult True)
+      TX.statement mid (Statement "delete from gps_readings where media_id = $1 :: text" (Encoders.param (Encoders.nonNullable Encoders.text)) noResult True)
       traverse_ (\GPSReading{..} -> TX.statement (mid, _gpsr_time, _gpsr_lat, _gpsr_lon, _gpsr_alt, _gpsr_speed2d, _gpsr_speed3d, _gpsr_dop, fromIntegral _gpsr_fix) ist) wps
 
     ist = [resultlessStatement|insert into gps_readings (media_id, timestamp, lat, lon, altitude, speed2d, speed3d, dop, fix)
@@ -803,7 +796,7 @@ storeFiles :: [FileData] -> Session ()
 storeFiles wps = transaction TX.Serializable TX.Write tx
   where
     tx = do
-      -- TX.statement mid (stmt "delete from files where media_id = $1 :: text" (Encoders.param (Encoders.nonNullable Encoders.text)) noResult True)
+      -- TX.statement mid (Statement "delete from files where media_id = $1 :: text" (Encoders.param (Encoders.nonNullable Encoders.text)) noResult True)
       traverse_ (\FileData{..} -> TX.statement (_fd_medium, _fd_section, _fd_label, _fd_type, fromIntegral _fd_item_num, fromIntegral _fd_file_size) ist) wps
 
     ist = [resultlessStatement|insert into files (media_id, section, label, type, item_number, file_size)
@@ -813,9 +806,9 @@ loadFiles :: Maybe MediumID -> Session [FileData]
 loadFiles = maybe runAll runOne
   where
     runAll = Session.statement () stAll
-    stAll = stmt "select media_id, section, label, type, item_number, file_size from files" noParams (rowList dec) True
+    stAll = Statement "select media_id, section, label, type, item_number, file_size from files" noParams (rowList dec) True
     runOne mid = Session.statement mid stOne
-    stOne = stmt "select media_id, section, label, type, item_number, file_size from files where media_id = $1 :: text" (Encoders.param (Encoders.nonNullable Encoders.text)) (rowList dec) True
+    stOne = Statement "select media_id, section, label, type, item_number, file_size from files where media_id = $1 :: text" (Encoders.param (Encoders.nonNullable Encoders.text)) (rowList dec) True
 
     dec = FileData
         <$> column (nonNullable Decoders.text)
