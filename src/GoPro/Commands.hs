@@ -83,7 +83,7 @@ tshow :: Show a => a -> T.Text
 tshow = T.pack . show
 
 runWithOptions :: Options -> (forall es. [IOE, AuthCache, ConfigFX, NotifyFX, DB, S3, LogFX, Fail, Reader Options] :>> es => Eff es a) -> IO a
-runWithOptions o@Options{..} a = runEff . runFailIO $ withDB optDBPath $ do
+runWithOptions o@Options{..} a = runEff . withUnliftStrategy concUnlift . runFailIO $ withDB optDBPath $ do
   initTables
   cfg <- loadConfig
   cacheData <- newAuthCacheData
@@ -92,4 +92,9 @@ runWithOptions o@Options{..} a = runEff . runFailIO $ withDB optDBPath $ do
     "" -> pure unconfiguredS3
     bn -> pure $ runS3 (BucketName bn)
   runReader o . runLogFX tc optVerbose . runNotify tc . runConfig cfg . runAuthCache cacheData . s3runner $ a
+  where
+    -- The web server runs handlers on warp's threads, and sync/backup/upload
+    -- use async and pooled concurrency, all through MonadUnliftIO.  The
+    -- default SeqUnlift strategy refuses to run Eff on another thread.
+    concUnlift = ConcUnlift Persistent Unlimited
 
