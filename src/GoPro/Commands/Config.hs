@@ -13,10 +13,10 @@ import           Effectful
 import           GoPro.Config.Effect
 import           GoPro.DB
 
-runListConfig :: ([IOE, ConfigFX] :>> es) => Eff es ()
+runListConfig :: (IOE :> es, ConfigFX :> es) => Eff es ()
 runListConfig = traverse_ (\k -> configItem k >>= \v -> traverse_ (liftIO . TIO.putStr) [optionStr k, " = ", v, "\n"]) [minBound..]
 
-runGetConfig :: ([IOE, ConfigFX] :>> es) => ConfigOption -> Eff es ()
+runGetConfig :: (IOE :> es, ConfigFX :> es) => ConfigOption -> Eff es ()
 runGetConfig = configItem >=> liftIO . TIO.putStrLn
 
 runSetConfig :: (ConfigFX :> es) => ConfigOption -> Text -> Eff es ()

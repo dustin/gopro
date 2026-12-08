@@ -88,7 +88,7 @@ runDatabasePostgresStr s f =
 
 -- Effect Interpretation via IO
 runDatabasePostgres :: IOE :> es => Pool -> Eff (DB : es) a -> Eff es a
-runDatabasePostgres pool = interpret_ \case
+runDatabasePostgres pool = interpret \_ -> \case
   InitTables -> pooling GoPro.DB.Postgres.initTables
   LoadConfig -> pooling GoPro.DB.Postgres.loadConfig
   UpdateConfig config -> pooling (GoPro.DB.Postgres.updateConfig config)

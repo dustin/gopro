@@ -48,6 +48,6 @@ data NotifyFX :: Effect where
 makeEffect ''NotifyFX
 
 runNotify :: IOE :> es => TChan Notification -> Eff (NotifyFX : es) a -> Eff es a
-runNotify ch = interpret_ \case
+runNotify ch = interpret \_ -> \case
   SendNotification note -> liftIO . atomically $ writeTChan ch note
   Subscribe -> liftIO . atomically . dupTChan $ ch

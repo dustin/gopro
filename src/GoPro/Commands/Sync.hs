@@ -64,7 +64,7 @@ import           GoPro.S3
 data SyncType = Full
     | Incremental
 
-runFetch :: [Reader Options, AuthCache, LogFX, DB, Fail, IOE] :>> es => SyncType -> Eff es ()
+runFetch :: (Reader Options :> es, AuthCache :> es, LogFX :> es, DB :> es, Fail :> es, IOE :> es) => SyncType -> Eff es ()
 runFetch stype = do
   seen <- Set.fromList <$> loadMediaIDs
   (ms, unwanted) <- todo seen
@@ -102,7 +102,7 @@ runFetch stype = do
                                             ", size: ", tshow _medium_file_size,
                                             ", see: https://gopro.com/media-library/", _medium_id , "/"]
 
-removeDeleted :: [Reader Options, AuthCache, LogFX, DB, Fail, IOE] :>> es => Eff es ()
+removeDeleted :: (Reader Options :> es, AuthCache :> es, LogFX :> es, DB :> es, Fail :> es, IOE :> es) => Eff es ()
 removeDeleted = do
   loc <- loadMediaIDs
   logDbgL ["Found ", tshow (length loc), " local items"]
@@ -116,7 +116,7 @@ removeDeleted = do
   where
     loadRemoteIDs = toListOf (folded . medium_id) <$> listAll
 
-runGetMoments :: [Reader Options, AuthCache, LogFX, DB, IOE] :>> es => Eff es ()
+runGetMoments :: (Reader Options :> es, AuthCache :> es, LogFX :> es, DB :> es, IOE :> es) => Eff es ()
 runGetMoments = do
   need <- momentsTODO
   unless (null need) $ logInfoL ["Need to fetch ", (tshow . length) need, " moments"]
@@ -124,7 +124,7 @@ runGetMoments = do
   mapM_ (uncurry storeMoments) =<< pooledMapConcurrentlyN c pickup need
     where pickup mid = (mid,) <$> moments mid
 
-runGrokTel :: [LogFX, DB, IOE] :>> es => Eff es [(MediumID, Maybe BS.ByteString)]
+runGrokTel :: (LogFX :> es, DB :> es, IOE :> es) => Eff es [(MediumID, Maybe BS.ByteString)]
 runGrokTel = fmap catMaybes . traverse ud =<< metaTODO
     where
       ud (mid, typ, bs) = do
@@ -156,7 +156,7 @@ metadataSources fi = fold [fileUrl,
                          let u = f ^. file_url,
                          not (null u) ]
 
-runGetMeta :: forall es. [Reader Options, AuthCache, LogFX, S3, DB, Fail, IOE] :>> es => Eff es ()
+runGetMeta :: forall es. (Reader Options :> es, AuthCache :> es, LogFX :> es, S3 :> es, DB :> es, Fail :> es, IOE :> es) => Eff es ()
 runGetMeta = do
   needs <- metaBlobTODO
   logInfoL ["Fetching meta ", tshow (length needs)]
@@ -228,7 +228,7 @@ runGetMeta = do
           Nothing -> logErrorL ["Can't find GPMD stream for ", tshow mid] *> fail "no gpmd"
           Just s  -> liftIO $ extractGPMDStream [f] s
 
-runWait :: [AuthCache, LogFX, IOE] :>> es => Eff es ()
+runWait :: (AuthCache :> es, LogFX :> es, IOE :> es) => Eff es ()
 runWait = whileM_ inProgress (sleep 15)
   where
     inProgress = do
@@ -250,7 +250,7 @@ runWait = whileM_ inProgress (sleep 15)
       putStrLn $ fold [drop 4 t, ":"]
       traverse_ (\(i, fn) -> putStrLn $ fold ["  ", T.unpack i, " - ", show fn]) things
 
-refreshMedia :: [Reader Options, AuthCache, LogFX, DB, Fail, IOE] :>> es => NonEmpty MediumID -> Eff es ()
+refreshMedia :: (Reader Options :> es, AuthCache :> es, LogFX :> es, DB :> es, Fail :> es, IOE :> es) => NonEmpty MediumID -> Eff es ()
 refreshMedia = mapM_ refreshSome . chunksOf 100 . NE.toList
   where
     one mid = do
@@ -267,7 +267,7 @@ refreshMedia = mapM_ refreshSome . chunksOf 100 . NE.toList
       logDbgL ["Storing ", tshow (length n)]
       storeMedia n
 
-findGPSReadings :: [LogFX, DB, Fail] :>> es => Eff es ()
+findGPSReadings :: (LogFX :> es, DB :> es, Fail :> es) => Eff es ()
 findGPSReadings = do
   todo <- gPSReadingsTODO
   unless (null todo) $ logInfoL ["Found ", tshow (length todo), " gps readings to process"]
@@ -277,7 +277,7 @@ findGPSReadings = do
       Just (GPMF, Just bs) -> storeGPSReadings mid =<< either fail pure (extractReadings bs)
       _                    -> pure ()
 
-syncFiles :: [Reader Options, AuthCache, LogFX, DB, IOE] :>> es => Eff es ()
+syncFiles :: (Reader Options :> es, AuthCache :> es, LogFX :> es, DB :> es, IOE :> es) => Eff es ()
 syncFiles = do
   todo <- fileTODO
   unless (null todo) $ do
@@ -348,7 +348,7 @@ extractFiles mid fi = fold [ ex "var" variations,
                       _fd_file_size = 0 -- TBD
                     })
 
-runFullSync :: [Reader Options, ConfigFX, AuthCache, LogFX, S3, DB, Fail, IOE] :>> es => Eff es ()
+runFullSync :: (Reader Options :> es, ConfigFX :> es, AuthCache :> es, LogFX :> es, S3 :> es, DB :> es, Fail :> es, IOE :> es) => Eff es ()
 runFullSync = do
   runFetch Incremental
   runGetMeta

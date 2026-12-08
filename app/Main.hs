@@ -127,7 +127,7 @@ options Options{..} = Options
 some1 :: Parser a -> Parser (NonEmpty a)
 some1 p = NE.fromList <$> some p
 
-runCleanup :: [Reader Options, AuthCache, LogFX, DB, IOE] :>> es => Eff es ()
+runCleanup :: (Reader Options :> es, AuthCache :> es, LogFX :> es, DB :> es, IOE :> es) => Eff es ()
 runCleanup = clearUploads *> (mapM_ rm . filter wanted =<< notReady)
   where
     wanted Medium{..} = _medium_ready_to_view `elem` [ViewRegistered, ViewUploading, ViewFailure]
@@ -136,7 +136,7 @@ runCleanup = clearUploads *> (mapM_ rm . filter wanted =<< notReady)
       errs <- delete _medium_id
       unless (null errs) . liftIO . putStrLn $ " error: " <> show errs
 
-runAuth :: [DB, IOE] :>> es => Eff es ()
+runAuth :: (DB :> es, IOE :> es) => Eff es ()
 runAuth = do
   u <- liftIO (prompt "Enter email: " >> getLine)
   p <- getPass
@@ -151,10 +151,10 @@ runAuth = do
 
     getPass = liftIO $ withEcho False getLine
 
-runReauth :: [DB, IOE] :>> es => Eff es ()
+runReauth :: (DB :> es, IOE :> es) => Eff es ()
 runReauth = updateAuth =<< refreshAuth . arInfo =<< loadAuth
 
-run :: [Reader Options, AuthCache, ConfigFX, NotifyFX, LogFX, S3, DB, Fail, IOE] :>> es => Command -> Eff es ()
+run :: (Reader Options :> es, AuthCache :> es, ConfigFX :> es, NotifyFX :> es, LogFX :> es, S3 :> es, DB :> es, Fail :> es, IOE :> es) => Command -> Eff es ()
 run AuthCmd               = runAuth
 run ReauthCmd             = runReauth
 run SyncCmd               = runFullSync

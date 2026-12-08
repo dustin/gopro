@@ -32,7 +32,6 @@ module GoPro.DB (MediaRow(..), row_media, row_thumbnail, row_variants, row_raw_j
                  ) where
 
 import           Effectful
-import           Effectful.Dispatch.Dynamic
 import           Effectful.TH
 
 import           Control.Foldl              (Fold (..))

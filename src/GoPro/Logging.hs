@@ -73,7 +73,7 @@ mkLogChannel :: IO (TChan Notification)
 mkLogChannel = newBroadcastTChanIO
 
 runLogFX :: (IOE :> es) => TChan Notification -> Bool -> Eff (LogFX : es) a -> Eff es a
-runLogFX tc verbose = interpret_ \case
+runLogFX tc verbose = interpret \_ -> \case
   LogFX loc src lvl' msg -> liftIO $ do
     baseLogger minLvl loc src lvl' msg
     notificationLogger tc loc src lvl' msg

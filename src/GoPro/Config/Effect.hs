@@ -5,7 +5,6 @@ module GoPro.Config.Effect where
 
 import           Effectful
 import           Effectful.Dispatch.Dynamic
-import           Effectful.Fail
 import           Effectful.State.Dynamic
 import           Effectful.TH
 

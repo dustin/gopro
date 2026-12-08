@@ -33,7 +33,6 @@ import qualified Data.Text                    as T
 import           Effectful
 import           Effectful.Dispatch.Dynamic
 import           Effectful.Fail
-import           Effectful.Reader.Dynamic
 import           Effectful.TH
 import           System.FilePath.Posix        (takeBaseName, takeDirectory)
 
@@ -56,8 +55,8 @@ data S3 :: Effect where
 
 makeEffect ''S3
 
-runS3 :: [IOE, LogFX, Fail] :>> es => BucketName -> Eff (S3 : es) a -> Eff es a
-runS3 b = interpret_ \case
+runS3 :: (IOE :> es, LogFX :> es, Fail :> es) => BucketName -> Eff (S3 : es) a -> Eff es a
+runS3 b = interpret \_ -> \case
     GetMetaBlob mid -> getMetaBlob' b mid
     StoreMetaBlob mid blob -> storeMetaBlob' b mid blob
     ListMetaBlobs -> listMetaBlobs' b
@@ -65,7 +64,7 @@ runS3 b = interpret_ \case
     S3Bucket -> pure b
 
 unconfiguredS3 :: Fail :> es => Eff (S3 : es) a -> Eff es a
-unconfiguredS3 = interpret_ \case
+unconfiguredS3 = interpret \_ -> \case
   GetMetaBlob _ -> u
   StoreMetaBlob _ _ -> u
   ListMetaBlobs -> u
@@ -76,7 +75,7 @@ unconfiguredS3 = interpret_ \case
     u :: Fail :> es => Eff es a
     u = fail "s3 bucket is not configured"
 
-allDerivatives' :: ([Fail, IOE] :>> es) => BucketName -> Eff es [Derivative]
+allDerivatives' :: (Fail :> es, IOE :> es) => BucketName -> Eff es [Derivative]
 allDerivatives' b = inAWS $ \env ->
   runConduit $ paginate env (newListObjectsV2 b & #prefix ?~ "derivatives/")
     .| CL.concatMap (view (#contents . _Just))
@@ -88,7 +87,7 @@ allDerivatives' b = inAWS $ \env ->
   where toDir t = let s = unpack t in
                     (pack . takeBaseName . takeDirectory $ s, pack $ takeBaseName s)
 
-getMetaBlob' :: ([Fail, LogFX, IOE] :>> es) => BucketName -> MediumID -> Eff es BL.ByteString
+getMetaBlob' :: (Fail :> es, LogFX :> es, IOE :> es) => BucketName -> MediumID -> Eff es BL.ByteString
 getMetaBlob' b mid = do
   let key = fromString $ "metablob/" <> unpack mid <> ".gz"
   logDbgL ["Requesting metablob from S3: ", (T.pack . show) key]
@@ -96,14 +95,14 @@ getMetaBlob' b mid = do
     rs <- Amazonka.send env (newGetObject b key)
     (rs ^. #body) `sinkBody` (ungzip .| CB.sinkLbs)
 
-storeMetaBlob' :: ([Fail, LogFX, IOE] :>> es) => BucketName -> MediumID -> Maybe BL.ByteString -> Eff es ()
+storeMetaBlob' :: (Fail :> es, LogFX :> es, IOE :> es) => BucketName -> MediumID -> Maybe BL.ByteString -> Eff es ()
 storeMetaBlob' b mid blob = do
   let key = fromString $ "metablob/" <> unpack mid <> ".gz"
   logInfoL ["Storing metadata blob at ", (T.pack . show) key]
   inAWS $ \env -> void . Amazonka.send env $ newPutObject b key (Hashed . toHashed . compress . fromMaybe "" $ blob) &
     #storageClass ?~ StorageClass_STANDARD_IA
 
-listMetaBlobs' :: ([Fail, LogFX, IOE] :>> es) => BucketName -> Eff es [MediumID]
+listMetaBlobs' :: (Fail :> es, LogFX :> es, IOE :> es) => BucketName -> Eff es [MediumID]
 listMetaBlobs' b = inAWS $ \env ->
   runConduit $ paginate env (newListObjectsV2 b & #prefix ?~ "metablob/")
     .| CL.concatMap (view (#contents . _Just))

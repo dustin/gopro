@@ -32,15 +32,15 @@ makeEffect ''AuthCache
 newAuthCacheData :: IOE :> es => Eff es AuthCacheData
 newAuthCacheData = liftIO $ AuthCacheData <$> newCache (Just (TimeSpec 60 0)) <*> newEmptyMVar
 
-runAuthCache :: [DB, LogFX, IOE] :>> es => AuthCacheData -> Eff (AuthCache : es) a -> Eff es a
-runAuthCache acd@AuthCacheData{..} = interpret_ \case
+runAuthCache :: (DB :> es, LogFX :> es, IOE :> es) => AuthCacheData -> Eff (AuthCache : es) a -> Eff es a
+runAuthCache acd@AuthCacheData{..} = interpret \_ -> \case
   GetAuthInfo -> authMutexed acd $ fetchWithCache authCache () (\_ -> fetchOrRefresh)
   SetAuthInfo ai -> liftIO $ insert authCache () ai
 
 authMutexed :: (IOE :> es) => AuthCacheData -> Eff es a -> Eff es a
 authMutexed AuthCacheData{..} = bracket_ (putMVar authMutex ()) (takeMVar authMutex)
 
-fetchOrRefresh :: ([DB, LogFX, IOE] :>> es) => Eff es AuthInfo
+fetchOrRefresh :: (DB :> es, LogFX :> es, IOE :> es) => Eff es AuthInfo
 fetchOrRefresh = do
   logDbg "Reading auth token from DB"
   AuthResult ai expired <- loadAuth
