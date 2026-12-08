@@ -120,7 +120,7 @@ library
     , retry
     , safe
     , scientific
-    , scotty ==0.22.*
+    , scotty >=0.22 && <0.31
     , semigroupoids
     , shelly
     , split
@@ -219,7 +219,7 @@ executable gopro
     , retry
     , safe
     , scientific
-    , scotty ==0.22.*
+    , scotty >=0.22 && <0.31
     , semigroupoids
     , shelly
     , split
@@ -323,7 +323,7 @@ test-suite gopro-test
     , retry
     , safe
     , scientific
-    , scotty ==0.22.*
+    , scotty >=0.22 && <0.31
     , semigroupoids
     , shelly
     , split
