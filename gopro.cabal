@@ -1,6 +1,6 @@
 cabal-version: 1.12
 
--- This file has been generated from package.yaml by hpack version 0.38.3.
+-- This file has been generated from package.yaml by hpack version 0.39.6.
 --
 -- see: https://github.com/sol/hpack
 
@@ -97,11 +97,11 @@ library
     , foldl
     , generic-deriving
     , generic-lens
-    , geodetics ==1.*
+    , geodetics >=1 && <3
     , gopro-plus >=0.6.6.7
     , gpmf
-    , hasql >=1.9 && <2
-    , hasql-pool ==1.3.*
+    , hasql >=1.10 && <2
+    , hasql-pool ==1.4.*
     , hasql-th
     , hasql-transaction
     , hsexif
@@ -195,12 +195,12 @@ executable gopro
     , foldl
     , generic-deriving
     , generic-lens
-    , geodetics ==1.*
+    , geodetics >=1 && <3
     , gopro
     , gopro-plus >=0.6.6.7
     , gpmf
-    , hasql >=1.9 && <2
-    , hasql-pool ==1.3.*
+    , hasql >=1.10 && <2
+    , hasql-pool ==1.4.*
     , hasql-th
     , hasql-transaction
     , hsexif
@@ -298,12 +298,12 @@ test-suite gopro-test
     , foldl
     , generic-deriving
     , generic-lens
-    , geodetics ==1.*
+    , geodetics >=1 && <3
     , gopro
     , gopro-plus >=0.6.6.7
     , gpmf
-    , hasql >=1.9 && <2
-    , hasql-pool ==1.3.*
+    , hasql >=1.10 && <2
+    , hasql-pool ==1.4.*
     , hasql-th
     , hasql-transaction
     , hsexif

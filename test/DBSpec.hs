@@ -1,5 +1,6 @@
 {-# LANGUAGE DerivingStrategies         #-}
 {-# LANGUAGE GeneralizedNewtypeDeriving #-}
+{-# LANGUAGE LambdaCase                 #-}
 {-# LANGUAGE StandaloneDeriving         #-}
 {-# LANGUAGE TypeApplications           #-}
 {-# OPTIONS_GHC -Wno-orphans #-}
@@ -28,7 +29,9 @@ import           GoPro.Plus.Media
 
 import           Data.Maybe                           (isNothing)
 import           GoPro.DB
+import           GoPro.DB.Postgres                    (runDatabasePostgresStr)
 import           GoPro.DB.Sqlite                      as SDB
+import           System.Environment                   (lookupEnv)
 import           GoPro.Resolve
 
 instance Arbitrary MediaRow where
@@ -45,10 +48,17 @@ prop_authStorage (NonEmpty ais) = ioProperty . runDB $ do
   AuthResult loaded _ <- loadAuth
   pure (loaded === last ais)
 
+-- | Run against a fresh in-memory sqlite database, or, when
+-- GOPRO_TEST_POSTGRES holds a connection string, against that (emptied)
+-- postgres database.  Postgres runs need --num-threads 1.
 runDB :: Eff [DB, Fail, IOE] a -> IO a
-runDB a = runEff . runFailIO . runDatabaseSqliteStr ":memory:" $ do
-  initTables
-  a
+runDB a = lookupEnv "GOPRO_TEST_POSTGRES" >>= \case
+  Nothing -> runEff . runFailIO . runDatabaseSqliteStr ":memory:" $ initTables *> a
+  Just pg -> runEff . runFailIO . runDatabasePostgresStr pg $ do
+    initTables
+    deleteMedia =<< loadMediaIDs
+    clearUploads
+    a
 
 unit_configOption :: Assertion
 unit_configOption = do
@@ -173,3 +183,4 @@ prop_meta (TruncatedMedium m@(Medium{_medium_id})) mt bs md = ioProperty . runDB
 
     nmd' <- loadMeta _medium_id
     liftIO $ assertEqual "summary metadata" (Just md) nmd'
+
