@@ -24,6 +24,8 @@ jobs:
 
   build:
     runs-on: ubuntu-latest
+    # A wedged nix build otherwise sits until GitHub's 6h job limit.
+    timeout-minutes: 120
     steps:
     - uses: actions/checkout@v7
 
@@ -33,6 +35,7 @@ jobs:
         nix_path: nixpkgs=channel:nixos-unstable
         extra_nix_config: |
           experimental-features = nix-command flakes
+          max-jobs = 1
 
     - name: Cache Nix store
       uses: actions/cache@v6
