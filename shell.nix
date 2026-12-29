@@ -5,6 +5,9 @@ let
     overrides = self: super: {
       gopro-plus = haskell.lib.dontCheck (haskell.lib.unmarkBroken super.gopro-plus);
       gpmf       = haskell.lib.dontCheck (haskell.lib.unmarkBroken super.gpmf);
+      # haskell-language-server pulls in floskell, which nixpkgs marked broken
+      # on 2026-12-23 for a GHC 9.12 failure; it still builds on 9.6.
+      floskell   = haskell.lib.unmarkBroken super.floskell;
     };
   };
   ghcWithDeps = hpkgs.ghcWithPackages (p: with p; [
